@@ -2,6 +2,7 @@ package com.datapocket;
 
 import com.datapocket.utils.DataParser;
 import com.datapocket.utils.DataParser.CSVData;
+import com.datapocket.utils.DataParser.ExcelSheetInfo;
 import com.datapocket.utils.DataParser.StatisticsResult;
 import com.datapocket.utils.DataParser.TextData;
 
@@ -431,7 +432,7 @@ public class DataParserPanel extends JPanel {
         gbc.gridx = 1;
         gbc.weightx = 1.0;
         JComboBox<String> formatComboBox = new JComboBox<>(new String[]{
-            "CSV文件", "文本文件"
+            "CSV文件", "Excel文件", "文本文件"
         });
         formatComboBox.setName("formatComboBox");
         exportConfigPanel.add(formatComboBox, gbc);
@@ -455,7 +456,7 @@ public class DataParserPanel extends JPanel {
             chooser.setDialogTitle("选择保存位置");
             
             String format = (String) formatComboBox.getSelectedItem();
-            String extension = "CSV文件".equals(format) ? ".csv" : ".txt";
+            String extension = getExtensionFromFormat(format);
             chooser.setSelectedFile(new File("export" + extension));
             
             if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
@@ -484,10 +485,19 @@ public class DataParserPanel extends JPanel {
             try {
                 if ("CSV文件".equals(format)) {
                     if (currentCSVData == null) {
-                        JOptionPane.showMessageDialog(this, "没有可导出的CSV数据", "提示", JOptionPane.WARNING_MESSAGE);
+                        JOptionPane.showMessageDialog(this, "没有可导出的表格数据", "提示", JOptionPane.WARNING_MESSAGE);
                         return;
                     }
                     DataParser.exportToCSV(
+                        currentCSVData.getHeaders(), 
+                        currentCSVData.getRows(), 
+                        savePath);
+                } else if ("Excel文件".equals(format)) {
+                    if (currentCSVData == null) {
+                        JOptionPane.showMessageDialog(this, "没有可导出的表格数据", "提示", JOptionPane.WARNING_MESSAGE);
+                        return;
+                    }
+                    DataParser.exportToExcel(
                         currentCSVData.getHeaders(), 
                         currentCSVData.getRows(), 
                         savePath);
@@ -534,18 +544,95 @@ public class DataParserPanel extends JPanel {
             public boolean accept(File f) {
                 if (f.isDirectory()) return true;
                 String name = f.getName().toLowerCase();
-                return name.endsWith(".csv") || name.endsWith(".txt") || name.endsWith(".log");
+                return name.endsWith(".csv") || name.endsWith(".txt") || name.endsWith(".log")
+                    || name.endsWith(".xlsx") || name.endsWith(".xls");
             }
             @Override
             public String getDescription() {
-                return "数据文件 (*.csv, *.txt, *.log)";
+                return "数据文件 (*.csv, *.txt, *.log, *.xlsx, *.xls)";
             }
         });
 
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             String filePath = chooser.getSelectedFile().getAbsolutePath();
-            loadFile(filePath);
+            
+            String fileName = new File(filePath).getName().toLowerCase();
+            boolean isExcel = fileName.endsWith(".xlsx") || fileName.endsWith(".xls");
+            
+            if (isExcel) {
+                loadExcelWithSheetSelection(filePath);
+            } else {
+                loadFile(filePath);
+            }
         }
+    }
+    
+    private void loadExcelWithSheetSelection(String filePath) {
+        try {
+            List<ExcelSheetInfo> sheets = DataParser.getExcelSheetNames(filePath);
+            
+            if (sheets.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Excel文件中没有工作表", "提示", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            
+            if (sheets.size() == 1) {
+                loadExcelFile(filePath, 0);
+            } else {
+                String[] sheetNames = new String[sheets.size()];
+                for (int i = 0; i < sheets.size(); i++) {
+                    ExcelSheetInfo info = sheets.get(i);
+                    sheetNames[i] = info.getSheetName() + " (" + info.getRowCount() + " 行, " + info.getColumnCount() + " 列)";
+                }
+                
+                String selected = (String) JOptionPane.showInputDialog(
+                    this,
+                    "选择要加载的工作表:",
+                    "选择工作表",
+                    JOptionPane.PLAIN_MESSAGE,
+                    null,
+                    sheetNames,
+                    sheetNames[0]
+                );
+                
+                if (selected != null) {
+                    for (int i = 0; i < sheets.size(); i++) {
+                        if (selected.startsWith(sheets.get(i).getSheetName())) {
+                            loadExcelFile(filePath, i);
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, "读取Excel文件失败: " + ex.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+    
+    private void loadExcelFile(String filePath, int sheetIndex) {
+        statusLabel.setText("正在加载Excel文件...");
+        
+        SwingWorker<Void, Void> worker = new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                currentCSVData = DataParser.readExcel(filePath, sheetIndex);
+                currentTextData = null;
+                return null;
+            }
+            
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    updateUIAfterLoad();
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(DataParserPanel.this, 
+                        "加载Excel文件失败: " + ex.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+                    statusLabel.setText("加载失败");
+                }
+            }
+        };
+        worker.execute();
     }
 
     private void loadFile(String filePath) {
@@ -697,11 +784,29 @@ public class DataParserPanel extends JPanel {
 
     private void refreshData() {
         if (currentCSVData != null) {
-            loadFile(currentCSVData.getFilePath());
+            String filePath = currentCSVData.getFilePath();
+            String fileName = new File(filePath).getName().toLowerCase();
+            boolean isExcel = fileName.endsWith(".xlsx") || fileName.endsWith(".xls");
+            
+            if (isExcel) {
+                loadExcelWithSheetSelection(filePath);
+            } else {
+                loadFile(filePath);
+            }
         } else if (currentTextData != null) {
             loadFile(currentTextData.getFilePath());
         } else {
             JOptionPane.showMessageDialog(this, "没有已加载的文件", "提示", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+    
+    private String getExtensionFromFormat(String format) {
+        if ("CSV文件".equals(format)) {
+            return ".csv";
+        } else if ("Excel文件".equals(format)) {
+            return ".xlsx";
+        } else {
+            return ".txt";
         }
     }
 }

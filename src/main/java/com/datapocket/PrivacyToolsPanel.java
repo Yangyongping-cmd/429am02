@@ -10,6 +10,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -68,6 +69,20 @@ public class PrivacyToolsPanel extends JPanel {
         JButton copyPassBtn = new JButton("复制密码");
         copyPassBtn.addActionListener(e -> copySelectedPassword());
         toolbarPanel.add(copyPassBtn);
+
+        toolbarPanel.add(new JSeparator(SwingConstants.VERTICAL));
+
+        JButton backupBtn = new JButton("备份数据");
+        backupBtn.addActionListener(e -> backupData());
+        toolbarPanel.add(backupBtn);
+
+        JButton restoreBtn = new JButton("恢复数据");
+        restoreBtn.addActionListener(e -> restoreData());
+        toolbarPanel.add(restoreBtn);
+
+        JButton changePassBtn = new JButton("修改主密码");
+        changePassBtn.addActionListener(e -> changeMasterPassword());
+        toolbarPanel.add(changePassBtn);
 
         toolbarPanel.add(new JLabel("搜索:"));
         JTextField searchField = new JTextField(15);
@@ -174,7 +189,7 @@ public class PrivacyToolsPanel extends JPanel {
     private void showPasswordDialog(PasswordEntry existingEntry) {
         JDialog dialog = new JDialog((JFrame) SwingUtilities.getWindowAncestor(this), 
             existingEntry == null ? "新增密码" : "编辑密码", true);
-        dialog.setSize(450, 400);
+        dialog.setSize(500, 450);
         dialog.setLocationRelativeTo(this);
         dialog.setLayout(new BorderLayout());
 
@@ -184,9 +199,12 @@ public class PrivacyToolsPanel extends JPanel {
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.insets = new Insets(5, 5, 5, 5);
+        gbc.gridheight = 1;
+        gbc.weighty = 0;
 
         gbc.gridx = 0;
         gbc.gridy = 0;
+        gbc.weightx = 0;
         contentPanel.add(new JLabel("标题*:"), gbc);
 
         gbc.gridx = 1;
@@ -213,7 +231,7 @@ public class PrivacyToolsPanel extends JPanel {
 
         gbc.gridx = 1;
         gbc.weightx = 1.0;
-        JPanel passPanel = new JPanel(new BorderLayout());
+        JPanel passPanel = new JPanel(new BorderLayout(5, 0));
         JPasswordField passField = new JPasswordField();
         if (existingEntry != null) passField.setText(existingEntry.getPassword());
         passPanel.add(passField, BorderLayout.CENTER);
@@ -234,6 +252,81 @@ public class PrivacyToolsPanel extends JPanel {
         gbc.gridx = 0;
         gbc.gridy = 3;
         gbc.weightx = 0;
+        contentPanel.add(new JLabel("密码强度:"), gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1.0;
+        JLabel strengthLabel = new JLabel("未检测");
+        strengthLabel.setFont(new Font("微软雅黑", Font.BOLD, 12));
+        contentPanel.add(strengthLabel, gbc);
+
+        passField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                updateStrength();
+            }
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                updateStrength();
+            }
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                updateStrength();
+            }
+            
+            private void updateStrength() {
+                String password = new String(passField.getPassword());
+                if (password.isEmpty()) {
+                    strengthLabel.setText("未检测");
+                    strengthLabel.setForeground(Color.GRAY);
+                } else {
+                    LocalStorage.PasswordStrengthResult result = LocalStorage.checkPasswordStrength(password);
+                    String levelText = result.getLevel();
+                    int score = result.getScore();
+                    
+                    String displayText = levelText + " (" + score + "/10)";
+                    if (!result.getSuggestions().isEmpty()) {
+                        displayText += " - " + result.getMessage();
+                    }
+                    
+                    strengthLabel.setText(displayText);
+                    
+                    if (score <= 2) {
+                        strengthLabel.setForeground(Color.RED);
+                    } else if (score <= 4) {
+                        strengthLabel.setForeground(Color.ORANGE);
+                    } else if (score <= 6) {
+                        strengthLabel.setForeground(new Color(255, 165, 0));
+                    } else if (score <= 8) {
+                        strengthLabel.setForeground(new Color(34, 139, 34));
+                    } else {
+                        strengthLabel.setForeground(new Color(0, 128, 0));
+                    }
+                }
+            }
+        });
+
+        if (existingEntry != null && existingEntry.getPassword() != null && !existingEntry.getPassword().isEmpty()) {
+            String password = existingEntry.getPassword();
+            LocalStorage.PasswordStrengthResult result = LocalStorage.checkPasswordStrength(password);
+            strengthLabel.setText(result.getLevel() + " (" + result.getScore() + "/10)");
+            int score = result.getScore();
+            if (score <= 2) {
+                strengthLabel.setForeground(Color.RED);
+            } else if (score <= 4) {
+                strengthLabel.setForeground(Color.ORANGE);
+            } else if (score <= 6) {
+                strengthLabel.setForeground(new Color(255, 165, 0));
+            } else if (score <= 8) {
+                strengthLabel.setForeground(new Color(34, 139, 34));
+            } else {
+                strengthLabel.setForeground(new Color(0, 128, 0));
+            }
+        }
+
+        gbc.gridx = 0;
+        gbc.gridy = 4;
+        gbc.weightx = 0;
         contentPanel.add(new JLabel("网址:"), gbc);
 
         gbc.gridx = 1;
@@ -243,7 +336,7 @@ public class PrivacyToolsPanel extends JPanel {
         contentPanel.add(urlField, gbc);
 
         gbc.gridx = 0;
-        gbc.gridy = 4;
+        gbc.gridy = 5;
         gbc.weightx = 0;
         contentPanel.add(new JLabel("备注:"), gbc);
 
@@ -985,5 +1078,122 @@ public class PrivacyToolsPanel extends JPanel {
             }
         }
         return null;
+    }
+    
+    private void backupData() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+        chooser.setDialogTitle("选择备份保存位置");
+        chooser.setSelectedFile(new File("datapocket_backup_" + System.currentTimeMillis() + ".zip"));
+        
+        if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            String savePath = chooser.getSelectedFile().getAbsolutePath();
+            if (!savePath.toLowerCase().endsWith(".zip")) {
+                savePath += ".zip";
+            }
+            
+            try {
+                LocalStorage.backupData(savePath);
+                JOptionPane.showMessageDialog(this, "备份成功！\n保存位置: " + savePath, 
+                    "成功", JOptionPane.INFORMATION_MESSAGE);
+                statusLabel.setText("数据已备份: " + savePath);
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "备份失败: " + ex.getMessage(), 
+                    "错误", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+    
+    private void restoreData() {
+        int option = JOptionPane.showConfirmDialog(this, 
+            "恢复数据将覆盖当前所有数据，是否继续？\n\n建议先备份当前数据。",
+            "确认恢复",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.WARNING_MESSAGE);
+        
+        if (option != JOptionPane.YES_OPTION) {
+            return;
+        }
+        
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+        chooser.setDialogTitle("选择备份文件");
+        chooser.setFileFilter(new javax.swing.filechooser.FileFilter() {
+            @Override
+            public boolean accept(File f) {
+                if (f.isDirectory()) return true;
+                return f.getName().toLowerCase().endsWith(".zip");
+            }
+            @Override
+            public String getDescription() {
+                return "备份文件 (*.zip)";
+            }
+        });
+        
+        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            String backupPath = chooser.getSelectedFile().getAbsolutePath();
+            
+            try {
+                LocalStorage.restoreData(backupPath);
+                JOptionPane.showMessageDialog(this, "恢复成功！\n请重新启动程序。", 
+                    "成功", JOptionPane.INFORMATION_MESSAGE);
+                statusLabel.setText("数据已恢复，请重新启动程序");
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "恢复失败: " + ex.getMessage(), 
+                    "错误", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+    
+    private void changeMasterPassword() {
+        JPanel panel = new JPanel(new GridLayout(4, 2, 10, 10));
+        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        
+        JPasswordField oldPassField = new JPasswordField();
+        JPasswordField newPassField = new JPasswordField();
+        JPasswordField confirmPassField = new JPasswordField();
+        
+        panel.add(new JLabel("当前密码:"));
+        panel.add(oldPassField);
+        panel.add(new JLabel("新密码:"));
+        panel.add(newPassField);
+        panel.add(new JLabel("确认新密码:"));
+        panel.add(confirmPassField);
+        
+        int result = JOptionPane.showConfirmDialog(this, panel, "修改主密码", 
+            JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        
+        if (result == JOptionPane.OK_OPTION) {
+            String oldPass = new String(oldPassField.getPassword());
+            String newPass = new String(newPassField.getPassword());
+            String confirmPass = new String(confirmPassField.getPassword());
+            
+            if (oldPass.isEmpty() || newPass.isEmpty() || confirmPass.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "请填写所有字段", "提示", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            
+            if (newPass.length() < 6) {
+                JOptionPane.showMessageDialog(this, "新密码长度至少6位", "提示", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            
+            if (!newPass.equals(confirmPass)) {
+                JOptionPane.showMessageDialog(this, "两次输入的新密码不一致", "提示", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            
+            try {
+                boolean success = LocalStorage.changeMasterPassword(oldPass, newPass);
+                if (success) {
+                    JOptionPane.showMessageDialog(this, "主密码修改成功！", "成功", JOptionPane.INFORMATION_MESSAGE);
+                    statusLabel.setText("主密码已修改");
+                } else {
+                    JOptionPane.showMessageDialog(this, "当前密码错误", "错误", JOptionPane.ERROR_MESSAGE);
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "修改失败: " + ex.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+            }
+        }
     }
 }

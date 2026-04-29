@@ -1,11 +1,15 @@
 package com.datapocket.utils;
 
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.text.DecimalFormat;
 import java.util.*;
 import java.util.regex.*;
-import java.util.stream.Collectors;
 
 public class DataParser {
     
@@ -444,5 +448,213 @@ public class DataParser {
             }
         }
         return count;
+    }
+
+    public static class ExcelSheetInfo {
+        private String sheetName;
+        private int rowCount;
+        private int columnCount;
+
+        public ExcelSheetInfo(String sheetName, int rowCount, int columnCount) {
+            this.sheetName = sheetName;
+            this.rowCount = rowCount;
+            this.columnCount = columnCount;
+        }
+
+        public String getSheetName() { return sheetName; }
+        public int getRowCount() { return rowCount; }
+        public int getColumnCount() { return columnCount; }
+    }
+
+    public static List<ExcelSheetInfo> getExcelSheetNames(String filePath) throws IOException {
+        List<ExcelSheetInfo> sheetInfos = new ArrayList<>();
+        
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = createWorkbook(filePath, fis)) {
+            
+            for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
+                Sheet sheet = workbook.getSheetAt(i);
+                int rowCount = sheet.getPhysicalNumberOfRows();
+                int columnCount = 0;
+                
+                if (rowCount > 0) {
+                    Row firstRow = sheet.getRow(0);
+                    if (firstRow != null) {
+                        columnCount = firstRow.getPhysicalNumberOfCells();
+                    }
+                }
+                
+                sheetInfos.add(new ExcelSheetInfo(sheet.getSheetName(), rowCount, columnCount));
+            }
+        }
+        
+        return sheetInfos;
+    }
+
+    public static CSVData readExcel(String filePath) throws IOException {
+        return readExcel(filePath, 0);
+    }
+
+    public static CSVData readExcel(String filePath, int sheetIndex) throws IOException {
+        CSVData data = new CSVData(filePath);
+        
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = createWorkbook(filePath, fis)) {
+            
+            if (sheetIndex < 0 || sheetIndex >= workbook.getNumberOfSheets()) {
+                throw new IllegalArgumentException("工作表索引无效: " + sheetIndex);
+            }
+            
+            Sheet sheet = workbook.getSheetAt(sheetIndex);
+            parseSheet(sheet, data);
+        }
+        
+        return data;
+    }
+
+    public static CSVData readExcel(String filePath, String sheetName) throws IOException {
+        CSVData data = new CSVData(filePath);
+        
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = createWorkbook(filePath, fis)) {
+            
+            Sheet sheet = workbook.getSheet(sheetName);
+            if (sheet == null) {
+                throw new IllegalArgumentException("工作表不存在: " + sheetName);
+            }
+            
+            parseSheet(sheet, data);
+        }
+        
+        return data;
+    }
+
+    private static Workbook createWorkbook(String filePath, FileInputStream fis) throws IOException {
+        if (filePath.toLowerCase().endsWith(".xlsx")) {
+            return new XSSFWorkbook(fis);
+        } else if (filePath.toLowerCase().endsWith(".xls")) {
+            return new HSSFWorkbook(fis);
+        } else {
+            throw new IllegalArgumentException("不支持的Excel文件格式: " + filePath);
+        }
+    }
+
+    private static void parseSheet(Sheet sheet, CSVData data) {
+        int maxColumns = 0;
+        List<Row> rows = new ArrayList<>();
+        
+        for (int i = 0; i <= sheet.getLastRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            if (row != null) {
+                rows.add(row);
+                maxColumns = Math.max(maxColumns, row.getLastCellNum());
+            }
+        }
+        
+        if (rows.isEmpty()) {
+            return;
+        }
+        
+        Row headerRow = rows.get(0);
+        for (int i = 0; i < maxColumns; i++) {
+            Cell cell = headerRow.getCell(i);
+            String header = getCellValueAsString(cell);
+            if (header.trim().isEmpty()) {
+                header = "列" + (i + 1);
+            }
+            data.getHeaders().add(header);
+        }
+        
+        for (int rowIndex = 1; rowIndex < rows.size(); rowIndex++) {
+            Row row = rows.get(rowIndex);
+            List<String> rowData = new ArrayList<>();
+            
+            for (int colIndex = 0; colIndex < maxColumns; colIndex++) {
+                Cell cell = row.getCell(colIndex);
+                rowData.add(getCellValueAsString(cell));
+            }
+            
+            data.getRows().add(rowData);
+        }
+    }
+
+    private static String getCellValueAsString(Cell cell) {
+        if (cell == null) {
+            return "";
+        }
+        
+        switch (cell.getCellType()) {
+            case STRING:
+                return cell.getStringCellValue();
+            case NUMERIC:
+                if (DateUtil.isCellDateFormatted(cell)) {
+                    return cell.getLocalDateTimeCellValue().toString();
+                } else {
+                    double value = cell.getNumericCellValue();
+                    if (value == Math.floor(value) && !Double.isInfinite(value)) {
+                        return String.valueOf((long) value);
+                    } else {
+                        DecimalFormat df = new DecimalFormat("#.##########");
+                        return df.format(value);
+                    }
+                }
+            case BOOLEAN:
+                return String.valueOf(cell.getBooleanCellValue());
+            case FORMULA:
+                try {
+                    return String.valueOf(cell.getNumericCellValue());
+                } catch (Exception e) {
+                    return cell.getStringCellValue();
+                }
+            case BLANK:
+            case ERROR:
+            default:
+                return "";
+        }
+    }
+
+    public static void exportToExcel(List<String> headers, List<List<String>> rows, 
+            String filePath) throws IOException {
+        try (Workbook workbook = new XSSFWorkbook()) {
+            Sheet sheet = workbook.createSheet("数据导出");
+            
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+            
+            int rowIndex = 0;
+            
+            if (headers != null && !headers.isEmpty()) {
+                Row headerRow = sheet.createRow(rowIndex++);
+                for (int i = 0; i < headers.size(); i++) {
+                    Cell cell = headerRow.createCell(i);
+                    cell.setCellValue(headers.get(i));
+                    cell.setCellStyle(headerStyle);
+                }
+            }
+            
+            for (List<String> rowData : rows) {
+                Row row = sheet.createRow(rowIndex++);
+                for (int i = 0; i < rowData.size(); i++) {
+                    Cell cell = row.createCell(i);
+                    String value = rowData.get(i);
+                    try {
+                        double numValue = Double.parseDouble(value);
+                        cell.setCellValue(numValue);
+                    } catch (NumberFormatException e) {
+                        cell.setCellValue(value);
+                    }
+                }
+            }
+            
+            for (int i = 0; i < (headers != null ? headers.size() : 0); i++) {
+                sheet.autoSizeColumn(i);
+            }
+            
+            try (FileOutputStream fos = new FileOutputStream(filePath)) {
+                workbook.write(fos);
+            }
+        }
     }
 }

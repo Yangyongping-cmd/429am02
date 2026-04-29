@@ -6,6 +6,7 @@ com\datapocket\utils\LocalStorage$NoteEntry.class
 com\datapocket\utils\DataParser$TextData.class
 com\datapocket\utils\LocalStorage$ClipboardEntry.class
 com\datapocket\DataParserPanel$2.class
+com\datapocket\utils\LocalStorage$PasswordStrengthResult.class
 com\datapocket\FileManagerPanel$6.class
 com\datapocket\MainFrame.class
 com\datapocket\FileManagerPanel$2.class
@@ -18,6 +19,9 @@ com\datapocket\utils\LocalStorage.class
 com\datapocket\FileManagerPanel$1.class
 com\datapocket\FileManagerPanel.class
 com\datapocket\utils\FileManager$FileInfo.class
+com\datapocket\DataParserPanel$5.class
+com\datapocket\utils\DataParser$ExcelSheetInfo.class
+com\datapocket\PrivacyToolsPanel$4.class
 com\datapocket\utils\LocalStorage$4.class
 com\datapocket\DataPocketApp.class
 com\datapocket\utils\DataParser.class
@@ -29,8 +33,11 @@ com\datapocket\utils\LocalStorage$5.class
 com\datapocket\utils\FileManager.class
 com\datapocket\utils\LocalStorage$2.class
 com\datapocket\utils\FileManager$DuplicateFileGroup.class
+com\datapocket\utils\DataParser$1.class
 com\datapocket\DataParserPanel$4.class
 com\datapocket\utils\DataParser$StatisticsResult.class
 com\datapocket\utils\LocalStorage$3.class
+com\datapocket\PrivacyToolsPanel$3.class
 com\datapocket\FileManagerPanel$5.class
+com\datapocket\DataPocketApp$1.class
 com\datapocket\utils\DataParser$CSVData.class
